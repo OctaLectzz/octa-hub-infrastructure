@@ -2,3 +2,5 @@
 config.yaml
 auths/
 logs/
+plugins/
+*.bak_*
