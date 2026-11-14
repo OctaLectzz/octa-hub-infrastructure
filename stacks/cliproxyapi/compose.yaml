@@ -1,0 +1,30 @@
+services:
+  cliproxyapi:
+    image: eceasy/cli-proxy-api:v8.0.71
+    container_name: cliproxyapi
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    ports:
+      - "10.10.0.238:8317:8317"
+    volumes:
+      - ./config.yaml:/CLIProxyAPI/config.yaml:rw
+      - ./auths:/root/.cli-proxy-api:rw
+      - ./logs:/CLIProxyAPI/logs
+      - ./plugins:/CLIProxyAPI/plugins
+    environment:
+      TZ: Asia/Jakarta
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - octa-hub
+
+networks:
+  octa-hub:
+    external: true
+    name: octa-hub
