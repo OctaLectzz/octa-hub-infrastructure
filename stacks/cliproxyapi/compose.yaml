@@ -1,6 +1,6 @@
 services:
   cliproxyapi:
-    image: eceasy/cli-proxy-api:v8.0.77
+    image: eceasy/cli-proxy-api:v8.1.2
     container_name: cliproxyapi
     restart: unless-stopped
     init: true
