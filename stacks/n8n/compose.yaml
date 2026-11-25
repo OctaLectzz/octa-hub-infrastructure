@@ -2,8 +2,13 @@
 services:
   postgres:
     container_name: n8n-postgres
-    image: postgres:18.7-trixie@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
+    image: postgres:18.7-trixie@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -57,6 +62,11 @@ services:
       - "5678:5678"
     volumes:
       - /opt/octa/data/n8n:/home/node/.n8n
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,6 +81,11 @@ services:
     environment:
       N8N_RUNNERS_AUTH_TOKEN: ${RUNNERS_AUTH_TOKEN:?Set RUNNERS_AUTH_TOKEN in .env}
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       - n8n
     networks:
