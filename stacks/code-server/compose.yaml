@@ -1,6 +1,6 @@
 services:
   code-server:
-    image: codercom/code-server:4.145.2
+    image: codercom/code-server:4.146.0
     container_name: code-server
     restart: unless-stopped
     env_file:
@@ -29,6 +29,8 @@ services:
       options:
         max-size: "20m"
         max-file: "3"
+    extra_hosts:
+      - "odoo.ddistillers.cloud:76.13.20.144"
     networks:
       - octa-hub
 
