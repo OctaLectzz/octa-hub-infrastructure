@@ -1,6 +1,6 @@
 services:
   code-server:
-    image: codercom/code-server:4.146.0
+    image: codercom/code-server:4.149.1
     container_name: code-server
     restart: unless-stopped
     env_file:

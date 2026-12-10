@@ -121,6 +121,153 @@ def send_telegram_notification(token: str, chat_id: int, thread_id: int, html_te
         log(f"Failed to send Telegram notification: {e}")
 
 
+PRUNE_DRY_RUN = "--prune-dry-run" in sys.argv
+
+
+def cleanup_stale_staging(max_age_days: int = 2, dry_run: bool = False) -> list:
+    """Remove leftover staging run-* directories older than max_age_days."""
+    removed = []
+    if not os.path.isdir(STAGING_BASE_DIR):
+        return removed
+    cutoff = time.time() - (max_age_days * 86400)
+    for name in sorted(os.listdir(STAGING_BASE_DIR)):
+        path = os.path.join(STAGING_BASE_DIR, name)
+        if not os.path.isdir(path) or not name.startswith("run-"):
+            continue
+        try:
+            if os.path.getmtime(path) > cutoff:
+                continue
+        except OSError:
+            continue
+        if dry_run:
+            log(f"[Staging] DRY-RUN would remove stale staging directory: {path}")
+            removed.append(path)
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            log(f"[Staging] Removed stale staging directory: {path}")
+            removed.append(path)
+        else:
+            log(f"[Staging] WARNING: could not fully remove {path}")
+    return removed
+
+
+def prune_retention(s3_dahono, s3_r2, dahono_bucket, r2_bucket,
+                    retention_dahono: int, retention_r2: int,
+                    dry_run: bool = False) -> dict:
+    """Tiered retention pruning executed BEFORE packaging.
+
+    Invariant: pruning must not be reachable only on successful runs. A run that
+    dies at ENOSPC (packaging) or times out (upload) never reaches a late pruning
+    stage, so both stores accumulate snapshots forever.
+
+    Safety: only the OLDEST excess is removed, and removal is frozen whenever it
+    would leave fewer than `retention` COMPLETE restore points on that store.
+    A snapshot counts as complete only when every STANDARD_COMPONENT exists with
+    a non-zero byte size.
+    """
+    result = {"dahono": {}, "r2": {}}
+
+    def discover(client, bucket):
+        dates = []
+        try:
+            resp = client.list_objects_v2(Bucket=bucket, Prefix="daily-backup/", Delimiter="/")
+        except Exception as e:
+            log(f"Warning: snapshot discovery failed on {bucket}: {e}")
+            return None
+        for info in resp.get("CommonPrefixes", []):
+            parts = info.get("Prefix", "").strip("/").split("/")
+            if len(parts) == 2 and parts[0] == "daily-backup":
+                cand = parts[1]
+                if len(cand) == 10 and cand.count("-") == 2:
+                    dates.append(cand)
+        return sorted(set(dates))
+
+    def complete_set(client, bucket, dates):
+        ok = set()
+        for d in dates:
+            try:
+                r = client.list_objects_v2(Bucket=bucket, Prefix=f"daily-backup/{d}/")
+            except Exception as e:
+                log(f"Warning: cannot verify snapshot {d} on {bucket}: {e}")
+                continue
+            keys = {}
+            for o in r.get("Contents", []):
+                keys[o["Key"].rsplit("/", 1)[-1]] = o.get("Size", 0)
+            if all(keys.get(c, 0) > 0 for c in STANDARD_COMPONENTS):
+                ok.add(d)
+        return ok
+
+    targets = (
+        ("Dahono S3", s3_dahono, dahono_bucket, retention_dahono, "dahono"),
+        ("Cloudflare R2", s3_r2, r2_bucket, retention_r2, "r2"),
+    )
+    for label, client, bucket, retention, key in targets:
+        found = discover(client, bucket)
+        if found is None:
+            result[key] = {"found": [], "pruned": [], "active": [],
+                           "complete": [], "frozen": True,
+                           "freeze_reason": "discovery_failed", "dry_run": dry_run}
+            continue
+        log(f"[{label}] Snapshots before pruning (retention {retention}d): {found}")
+        excess = found[:-retention] if len(found) > retention else []
+        complete = complete_set(client, bucket, found)
+        log(f"[{label}] Complete snapshots (all {len(STANDARD_COMPONENTS)} components): {sorted(complete)}")
+
+        pruned = []
+        frozen_reason = None
+        if not excess:
+            log(f"[{label}] {len(found)} snapshot(s) <= retention {retention}. No pruning required.")
+        else:
+            would_remain = len(complete - set(excess))
+            if would_remain < retention:
+                frozen_reason = (f"would leave {would_remain} complete snapshot(s), "
+                                 f"below retention {retention}")
+                log(f"[{label}] ANTI-PRUNING FREEZE: {frozen_reason}. Candidates preserved: {excess}")
+            else:
+                log(f"[{label}] Pruning candidates (older than retention): {excess}")
+                for d in excess:
+                    prefix = f"daily-backup/{d}/"
+                    if d not in complete:
+                        log(f"[{label}] Preserve incomplete snapshot candidate {d}; "
+                            "it is excluded from complete restore-point count")
+                        continue
+                    if len(complete - set(pruned) - {d}) < retention:
+                        frozen_reason = (f"pruning {d} would leave fewer than {retention} "
+                                         "complete restore points")
+                        log(f"[{label}] ANTI-PRUNING FREEZE: {frozen_reason}")
+                        break
+                    if dry_run:
+                        log(f"[{label}] DRY-RUN would prune: {prefix}")
+                        pruned.append(d)
+                        continue
+                    try:
+                        r = client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+                        del_keys = [{"Key": o["Key"]} for o in r.get("Contents", [])]
+                        if not del_keys:
+                            log(f"[{label}] Preserve {d}: prefix returned no objects")
+                            continue
+                        res = client.delete_objects(Bucket=bucket, Delete={"Objects": del_keys})
+                        if res.get("Errors"):
+                            log(f"[{label}] Warning: delete errors in {prefix}: {res.get('Errors')}")
+                            frozen_reason = f"delete error on {d}"
+                            break
+                        else:
+                            log(f"[{label}] Deleted {len(del_keys)} object(s) from {prefix}")
+                            pruned.append(d)
+                    except Exception as e:
+                        log(f"[{label}] Warning: failed deleting {prefix}: {e}")
+                        frozen_reason = f"exception deleting {d}"
+                        break
+
+        active = [d for d in found if d not in pruned]
+        log(f"[{label}] Active snapshots after pruning: {active}")
+        result[key] = {"found": found, "pruned": pruned, "active": active,
+                       "complete": sorted(complete), "frozen": frozen_reason is not None,
+                       "freeze_reason": frozen_reason, "dry_run": dry_run}
+    return result
+
+
 # ------------------------------------------------------------------------------
 # Core Backup Engine
 # ------------------------------------------------------------------------------
@@ -174,8 +321,40 @@ def main():
 
     artifacts = {}
     current_stage = "Initialization"
+    pruned_dahono = []
+    pruned_r2 = []
+    active_snapshots_dahono = []
+    active_snapshots_r2 = []
 
     try:
+        # ----------------------------------------------------------------------
+        # A0. Retention Pruning & Staging Hygiene (Pruning-Before-Packaging)
+        # ----------------------------------------------------------------------
+        current_stage = "Retention Pruning (Pre-Packaging)"
+        log("=== Retention Pruning (Pruning-Before-Packaging Invariant) ===")
+        _pre_dahono = boto3.client(
+            "s3", endpoint_url=dahono_endpoint, aws_access_key_id=dahono_ak,
+            aws_secret_access_key=dahono_sk, region_name=dahono_region,
+            config=Config(s3={"addressing_style": "path"}, signature_version="s3v4")
+        )
+        _pre_r2 = boto3.client(
+            "s3", endpoint_url=r2_endpoint, aws_access_key_id=r2_ak,
+            aws_secret_access_key=r2_sk, region_name=r2_region,
+            config=Config(signature_version="s3v4")
+        )
+        # Prune HERE, not after upload: a run that dies at ENOSPC or times out
+        # during upload must still enforce retention, otherwise both stores grow
+        # without bound. Safety comes from the complete-restore-point floor inside
+        # prune_retention(), which refuses to drop below `retention` usable points.
+        pre_prune = prune_retention(_pre_dahono, _pre_r2, dahono_bucket, r2_bucket,
+                                    retention_dahono, retention_r2, dry_run=PRUNE_DRY_RUN)
+        pruned_dahono = pre_prune["dahono"].get("pruned", [])
+        pruned_r2 = pre_prune["r2"].get("pruned", [])
+        active_snapshots_dahono = sorted(set(pre_prune["dahono"].get("active", []) + [date_str]))
+        active_snapshots_r2 = sorted(set(pre_prune["r2"].get("active", []) + [date_str]))
+        # Preserve failed-run staging artifacts until an operator verifies
+        # them against both remote stores; never auto-delete recovery evidence.
+
         # ----------------------------------------------------------------------
         # A. Module: 9Router AI Gateway
         # ----------------------------------------------------------------------
@@ -439,104 +618,28 @@ def main():
             log(f"Warning during Dahono S3 key normalization: {e_norm}")
 
         # ----------------------------------------------------------------------
-        # G. Tiered Retention Policy & Snapshot Pruning
+        # G. Post-Upload Snapshot Completeness Gate (non-destructive)
         # ----------------------------------------------------------------------
-        current_stage = "Evaluating Retention Policy & Snapshot Pruning"
-        pruned_dahono = []
-        pruned_r2 = []
+        current_stage = "Post-Upload Snapshot Completeness Gate"
+        log("=== Verify today's snapshot is complete on BOTH stores ===")
 
-        # Discover active snapshots on Cloudflare R2
-        res_r2_prefixes = s3_r2.list_objects_v2(Bucket=r2_bucket, Prefix="daily-backup/", Delimiter="/")
-        found_snapshots_r2 = []
-        for p_info in res_r2_prefixes.get("CommonPrefixes", []):
-            prefix_str = p_info.get("Prefix", "").strip("/")
-            parts = prefix_str.split("/")
-            if len(parts) == 2 and parts[0] == "daily-backup":
-                d_candidate = parts[1]
-                if len(d_candidate) == 10 and d_candidate.count("-") == 2:
-                    found_snapshots_r2.append(d_candidate)
+        def verify_current_snapshot(client, bucket, label):
+            prefix = f"daily-backup/{date_str}/"
+            response = client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+            sizes = {o["Key"].rsplit("/", 1)[-1]: o.get("Size", 0)
+                     for o in response.get("Contents", [])}
+            missing = [name for name in STANDARD_COMPONENTS if sizes.get(name, 0) <= 0]
+            if missing:
+                raise RuntimeError(f"Snapshot completeness gate: {label} snapshot "
+                                   f"{date_str} incomplete; missing/empty: {missing}")
+            log(f"[{label}] verified {len(STANDARD_COMPONENTS)}/{len(STANDARD_COMPONENTS)} "
+                f"components for {date_str}")
 
-        if date_str not in found_snapshots_r2:
-            found_snapshots_r2.append(date_str)
-        found_snapshots_r2 = sorted(list(set(found_snapshots_r2)))
-
-        # Discover active snapshots on Dahono S3
-        found_snapshots_dahono = []
-        try:
-            res_da_prefixes = s3_dahono.list_objects_v2(Bucket=dahono_bucket, Prefix="daily-backup/", Delimiter="/")
-            for p_info in res_da_prefixes.get("CommonPrefixes", []):
-                prefix_str = p_info.get("Prefix", "").strip("/")
-                parts = prefix_str.split("/")
-                if len(parts) == 2 and parts[0] == "daily-backup":
-                    d_candidate = parts[1]
-                    if len(d_candidate) == 10 and d_candidate.count("-") == 2:
-                        found_snapshots_dahono.append(d_candidate)
-        except Exception as e_ds:
-            log(f"Warning discovering Dahono snapshots: {e_ds}")
-            found_snapshots_dahono = list(found_snapshots_r2)
-
-        if date_str not in found_snapshots_dahono:
-            found_snapshots_dahono.append(date_str)
-        found_snapshots_dahono = sorted(list(set(found_snapshots_dahono)))
-
-        log(f"Discovered snapshots in Dahono S3 before pruning (Target Retensi {retention_dahono}d): {found_snapshots_dahono}")
-        log(f"Discovered snapshots in Cloudflare R2 before pruning (Target Retensi {retention_r2}d): {found_snapshots_r2}")
-
-        # 1. Dahono S3 Retention (Keep 7 Days)
-        log(f"=== Evaluating Dahono S3 Retention Policy (Keep {retention_dahono} Days) ===")
-        if len(found_snapshots_dahono) > retention_dahono:
-            prune_targets_d = found_snapshots_dahono[:-retention_dahono]
-            log(f"Pruning candidate snapshots on Dahono S3 (older than {retention_dahono} days): {prune_targets_d}")
-            for p_date in prune_targets_d:
-                p_prefix = f"daily-backup/{p_date}/"
-                log(f"Pruning snapshot {p_date} from Dahono S3...")
-                try:
-                    res_objs_d = s3_dahono.list_objects_v2(Bucket=dahono_bucket, Prefix=p_prefix)
-                    del_keys_d = [{"Key": o["Key"]} for o in res_objs_d.get("Contents", [])]
-                    if del_keys_d:
-                        del_res_d = s3_dahono.delete_objects(Bucket=dahono_bucket, Delete={"Objects": del_keys_d})
-                        if del_res_d.get("Errors"):
-                            log(f"Warning: errors deleting objects in {p_prefix} on Dahono S3: {del_res_d.get('Errors')}")
-                        else:
-                            log(f"Deleted {len(del_keys_d)} objects from Dahono S3 ({p_prefix})")
-                            pruned_dahono.append(p_date)
-                    else:
-                        pruned_dahono.append(p_date)
-                except Exception as e_prune_d:
-                    log(f"Warning deleting snapshot {p_date} on Dahono S3: {e_prune_d}")
-        else:
-            log(f"Dahono S3 snapshots ({len(found_snapshots_dahono)}) <= {retention_dahono}. No pruning required.")
-
-        # 2. Cloudflare R2 Retention (Keep 3 Days)
-        log(f"=== Evaluating Cloudflare R2 Retention Policy (Keep {retention_r2} Days) ===")
-        if len(found_snapshots_r2) > retention_r2:
-            prune_targets_r2 = found_snapshots_r2[:-retention_r2]
-            log(f"Pruning candidate snapshots on Cloudflare R2 (older than {retention_r2} days): {prune_targets_r2}")
-            for p_date in prune_targets_r2:
-                p_prefix = f"daily-backup/{p_date}/"
-                log(f"Pruning snapshot {p_date} from Cloudflare R2...")
-                try:
-                    res_objs_r2 = s3_r2.list_objects_v2(Bucket=r2_bucket, Prefix=p_prefix)
-                    del_keys_r2 = [{"Key": o["Key"]} for o in res_objs_r2.get("Contents", [])]
-                    if del_keys_r2:
-                        del_res_r2 = s3_r2.delete_objects(Bucket=r2_bucket, Delete={"Objects": del_keys_r2})
-                        if del_res_r2.get("Errors"):
-                            log(f"Warning: errors deleting objects in {p_prefix} on Cloudflare R2: {del_res_r2.get('Errors')}")
-                        else:
-                            log(f"Deleted {len(del_keys_r2)} objects from Cloudflare R2 ({p_prefix})")
-                            pruned_r2.append(p_date)
-                    else:
-                        pruned_r2.append(p_date)
-                except Exception as e_prune_r2:
-                    log(f"Warning deleting snapshot {p_date} on Cloudflare R2: {e_prune_r2}")
-        else:
-            log(f"Cloudflare R2 snapshots ({len(found_snapshots_r2)}) <= {retention_r2}. No pruning required.")
-
-        # Compute verified post-pruning active snapshots
-        active_snapshots_dahono = [s for s in found_snapshots_dahono if s not in pruned_dahono]
-        active_snapshots_r2 = [s for s in found_snapshots_r2 if s not in pruned_r2]
-        log(f"Active snapshots remaining in Dahono S3: {active_snapshots_dahono}")
-        log(f"Active snapshots remaining in Cloudflare R2: {active_snapshots_r2}")
+        verify_current_snapshot(s3_dahono, dahono_bucket, "Dahono S3")
+        verify_current_snapshot(s3_r2, r2_bucket, "Cloudflare R2")
+        # Retention was already enforced at stage A0 (Pre-Packaging invariant).
+        log(f"Retention enforced pre-packaging — Dahono pruned: {pruned_dahono or 'none'}; "
+            f"R2 pruned: {pruned_r2 or 'none'}")
 
         # ----------------------------------------------------------------------
         # H. Upload Root Files: TUTORIAL-RESTORE.md & Global manifest.json

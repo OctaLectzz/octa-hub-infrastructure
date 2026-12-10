@@ -1,6 +1,6 @@
 services:
   waha:
-    image: devlikeapro/waha:noweb-2026.10.1
+    image: devlikeapro/waha:noweb-2026.11.1
     container_name: waha
     restart: unless-stopped
     ports:
