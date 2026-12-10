@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Detached migration runner: Hermes s6 dashboard -> gateway Webapp on port 9119.
-# Waits 25s so calling Telegram turn finishes cleanly, recreates hermes, verifies
-# Webapp + s6 dashboard down + Telegram connected, auto-rolls back on failure.
+# Waits 45s so calling Telegram turn finishes cleanly, recreates hermes, verifies
+# Webapp + s6 dashboard down + Telegram connected (watchdog 600s), auto-rolls back on failure.
 set -uo pipefail
 
 STACK=/opt/octa/stacks/hermes
@@ -13,7 +13,11 @@ LOG=/opt/octa/logs/hermes-webapp-migrate-$TS.log
 mkdir -p /opt/octa/logs
 
 log() { printf '[%s] %s\n' "$(TZ=Asia/Jakarta date '+%F %T %Z')" "$*"; }
-probe_http() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:9119/ 2>/dev/null || echo "000"; }
+probe_http() {
+  local c
+  c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:9119/ 2>/dev/null || true)
+  printf '%s' "${c:-000}"
+}
 
 notify_tg() {
   local status="$1" detail="$2"
@@ -37,7 +41,7 @@ ok = (status == "SUCCESS")
 icon = "✅" if ok else "⚠️"
 md = (
     f"# {icon} Migrasi Hermes Gateway Webapp (`:9119`) — {status}\n"
-    f"*Detached Runner & Auto-Rollback | {now}*\n\n"
+    f"*Detached Runner (Watchdog 600 s) & Auto-Rollback | {now}*\n\n"
     f"- Status: =={status}==  \n"
     f"- Detail: `{detail}`  \n"
     f"- Log: `{logpath}`  \n\n"
@@ -56,8 +60,8 @@ PY
 }
 
 {
-  log "START Hermes Webapp migration (sleeping 25s for clean Telegram reply delivery)"
-  sleep 25
+  log "START Hermes Webapp migration retry (sleeping 45s for clean Telegram reply delivery)"
+  sleep 45
 
   [ -f "$ROLLBACK_COMPOSE" ] || { log "FAIL rollback compose missing: $ROLLBACK_COMPOSE"; exit 11; }
   cd "$STACK" || exit 12
@@ -67,7 +71,7 @@ PY
   docker compose up -d --no-deps hermes >> "$LOG" 2>&1 || log "WARN compose up nonzero"
 
   ok=0
-  for i in $(seq 1 60); do
+  for i in $(seq 1 120); do
     code=$(probe_http)
     dash=$(docker exec hermes /command/s6-svstat /run/service/dashboard 2>/dev/null || echo "unknown")
     tg=$(python3 -c 'import json; d=json.load(open("'"$GW_STATE"'")); print(d.get("platforms",{}).get("octainfra:telegram",{}).get("state","wait"))' 2>/dev/null || echo "wait")
@@ -95,12 +99,12 @@ PY
     exit 0
   fi
 
-  log "FAIL health gate after 300s; rolling back to s6 dashboard"
+  log "FAIL health gate after 600s; rolling back to s6 dashboard"
   docker logs hermes --tail 50 >> "$LOG" 2>&1
   cp -a "$ROLLBACK_COMPOSE" "$COMPOSE"
   docker exec --user hermes hermes /opt/hermes/bin/hermes config set webapp.enabled false >> "$LOG" 2>&1 || true
   docker compose up -d --no-deps hermes >> "$LOG" 2>&1 || true
-  for i in $(seq 1 40); do
+  for i in $(seq 1 60); do
     code=$(probe_http)
     if [ "$code" = "200" ] || [ "$code" = "302" ]; then log "rollback http=$code after $((i*5))s"; break; fi
     sleep 5
