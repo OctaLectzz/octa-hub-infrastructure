@@ -9,7 +9,8 @@ import hashlib, os, shutil, sqlite3, subprocess, sys, tarfile, time
 from pathlib import Path
 
 HOME=Path('/opt/octa/data/hermes')
-DEST=Path('/opt/octa/backups/pre-hermes-v1.0.0')
+DEST=Path(sys.argv[1]) if len(sys.argv)>1 else Path('/opt/octa/backups/pre-hermes-v1.0.0')
+DEST.mkdir(parents=True, exist_ok=True); os.chmod(DEST, 0o700)
 
 state=subprocess.check_output(['docker','inspect','hermes','--format','{{.State.Status}}'],text=True,timeout=20).strip()
 if state!='exited':
@@ -60,6 +61,9 @@ for name,src in sources:
     rows.append((name,dst.name,dst.stat().st_size,sha(dst),len(live)))
     print(f'OK {name:12s} bytes={dst.stat().st_size:>12,} tables={len(live)} integrity=ok sha256={sha(dst)[:16]}...')
 
+for _p in DEST.glob('.*.refresh.tmp-*'):
+    _p.unlink(missing_ok=True)
+
 stage=DEST/'config-stage'
 if stage.exists(): shutil.rmtree(stage)
 stage.mkdir(mode=0o700)
@@ -83,7 +87,7 @@ for prof in sorted((HOME/'profiles').iterdir()):
             if src.is_dir(): shutil.copytree(src,dst,symlinks=True)
             else: shutil.copy2(src,dst)
 
-archive=DEST/'hermes-config-pre-v1.0.0.tar.gz'
+archive=DEST/f'hermes-config-{DEST.name}.tar.gz'
 archive.unlink(missing_ok=True)
 with tarfile.open(archive,'w:gz',compresslevel=6) as tf:
     for p in sorted(stage.iterdir()): tf.add(p,arcname=p.name)
@@ -107,7 +111,7 @@ with open(DEST/'SHA256SUMS','w',encoding='utf-8') as f:
     for p in arts: f.write(f'{sha(p)}  {p.relative_to(DEST)}\n')
 os.chmod(DEST/'SHA256SUMS',0o600)
 with open(DEST/'MANIFEST.txt','w',encoding='utf-8') as f:
-    f.write('pre-hermes-v1.0.0 FINAL QUIESCENT SNAPSHOT\n')
+    f.write(f'{DEST.name} FINAL QUIESCENT SNAPSHOT\n')
     f.write(f'created_at={time.strftime("%Y-%m-%dT%H:%M:%S%z")}\n')
     f.write('source=/opt/octa/data/hermes; container_state=exited\n')
     f.write('method=sqlite online backup while hermes container stopped; quick_check + row counts; SHA-256 all files\n')
