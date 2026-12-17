@@ -1,8 +1,12 @@
 services:
   router:
-    image: ghcr.io/decolua/9router:0.6.1
+    image: octa-local/9router-chromium:0.6.2
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: router
     restart: unless-stopped
+    shm_size: "1gb"
     env_file:
       - .env
     environment:
@@ -10,6 +14,8 @@ services:
       PORT: "20128"
       HOSTNAME: "0.0.0.0"
       NODE_ENV: production
+      CHROME_PATH: /usr/local/bin/router-chrome
+      NINEROUTER_BROWSER_BIN: /usr/local/bin/router-chrome
     ports:
       - "20128:20128"
     volumes:
