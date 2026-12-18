@@ -12,3 +12,6 @@ RUN apk add --no-cache \
     && chmod 0755 /usr/local/bin/router-chrome \
     && /usr/bin/chromium --version \
     && command -v Xvfb
+
+COPY patch-muse-video.mjs /tmp/patch-muse-video.mjs
+RUN node /tmp/patch-muse-video.mjs && rm -f /tmp/patch-muse-video.mjs
