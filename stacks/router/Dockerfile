@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/decolua/9router:0.6.2
+ARG BASE_IMAGE=ghcr.io/decolua/9router:0.6.3
 FROM ${BASE_IMAGE}
 
 USER root

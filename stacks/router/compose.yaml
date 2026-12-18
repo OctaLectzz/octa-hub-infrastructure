@@ -1,9 +1,11 @@
 services:
   router:
-    image: octa-local/9router-chromium:0.6.2
+    image: octa-local/9router-chromium:0.6.3
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: ghcr.io/decolua/9router:0.6.3
     container_name: router
     restart: unless-stopped
     shm_size: "1gb"
