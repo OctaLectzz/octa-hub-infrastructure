@@ -2,21 +2,28 @@ services:
   code-server:
     image: codercom/code-server:4.151.0
     container_name: code-server
+    entrypoint: ["/usr/bin/entrypoint.sh", "--bind-addr", "0.0.0.0:8080", "/home/coder/octa-hub"]
     restart: unless-stopped
     env_file:
       - .env
     environment:
       PASSWORD: ${PASSWORD}
-      DEFAULT_WORKSPACE: /home/coder/project/erp-syailendra
+      DEFAULT_WORKSPACE: /home/coder/octa-hub
       PATH: /opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     ports:
       - "8443:8080"
       - "3000:3000"
     volumes:
       - /opt/octa/data/node-lts:/opt/node:ro
-      - /opt/octa/workspace:/home/coder/project
+      - /opt/octa/data/hermes/workspace/octa-hub:/home/coder/octa-hub
+      - /opt/octa/data/hermes/obsidian-vault/Projects/Octa-Hub:/home/coder/octa-hub/vault:ro
+      - /opt/octa/data/hermes/workspace/syailendra-group:/home/coder/syailendra-group
+      - /opt/octa/data/hermes/obsidian-vault/Work/Syailendra:/home/coder/syailendra-group/vault-work:ro
+      - /opt/octa/data/hermes/obsidian-vault/Projects/Syailendra:/home/coder/syailendra-group/vault-projects:ro
+      - /opt/octa/workspace/trackhub:/home/coder/trackhub
       - /opt/octa/data/code-server:/home/coder/.local/share/code-server
       - /opt/octa/data/code-server-config:/home/coder/.config/code-server
+      - /opt/octa/data/code-server-config/gitconfig:/etc/gitconfig
     deploy:
       resources:
         limits:

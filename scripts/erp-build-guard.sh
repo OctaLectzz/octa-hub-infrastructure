@@ -5,7 +5,7 @@ AUTH=/etc/erp-build-allow-dirty
 printf '[%s] erp-build-guard: checking artifact provenance\n' "$(date -Is)"
 report=$(docker exec --user 1000 "$CONTAINER" bash -lc '
   set -euo pipefail
-  cd /home/coder/project/erp-syailendra
+  cd /home/coder/syailendra-group/projects/syailendra-erp
   test -s .next/BUILD_ID || { echo "FAIL missing-BUILD_ID"; exit 1; }
   test -s .next/BUILD_COMMIT || { echo "FAIL missing-BUILD_COMMIT"; exit 1; }
   test -s .next/BUILD_INPUT_SHA256 || { echo "FAIL missing-BUILD_INPUT_SHA256"; exit 1; }
@@ -16,7 +16,7 @@ report=$(docker exec --user 1000 "$CONTAINER" bash -lc '
   if [ "$marker" = "$head" ]; then mode=clean
   elif [ "$marker" = "DIRTY:$head" ]; then mode=dirty
   else echo "FAIL marker-unrecognised"; exit 1; fi
-  current=$( { find src -type f -print0; if [ -d public ]; then find public -type f -print0; fi; printf "%s\0" package.json package-lock.json pnpm-lock.yaml yarn.lock next.config.ts next.config.js next.config.mjs tsconfig.json postcss.config.mjs postcss.config.js eslint.config.mjs eslint.config.js .env.local; } | sort -zu | while IFS= read -r -d "" f; do if [ -f "$f" ]; then sha256sum "$f"; fi; done | sha256sum | cut -d " " -f1)
+  current=$( { find src -type f -print0; if [ -d public ]; then find public -type f -print0; fi; for extra in package.json package-lock.json pnpm-lock.yaml yarn.lock next.config.ts next.config.js next.config.mjs tsconfig.json postcss.config.mjs postcss.config.js eslint.config.mjs eslint.config.js .env.local; do [ -f "$extra" ] && printf "%s\0" "$extra"; done; } | sort -zu | xargs -0 -r sha256sum | sha256sum | cut -d " " -f1)
   expected=$(tr -d "[:space:]" < .next/BUILD_INPUT_SHA256)
   [ "$current" = "$expected" ] || { echo "FAIL build-input-fingerprint-mismatch"; exit 1; }
   build_epoch=$(stat -c %Y .next/BUILD_ID); head_epoch=$(git log -1 --format=%ct HEAD)

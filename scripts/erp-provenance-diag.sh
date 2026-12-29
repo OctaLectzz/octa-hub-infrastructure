@@ -5,7 +5,7 @@
 set -uo pipefail
 
 CTR=code-server
-REPO=/home/coder/project/erp-syailendra
+REPO=/home/coder/syailendra-group/projects/syailendra-erp
 AUTH=/etc/erp-build-allow-dirty
 
 say() { printf '%s\n' "$*"; }
