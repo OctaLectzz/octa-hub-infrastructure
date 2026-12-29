@@ -1,0 +1,319 @@
+# Octa Hub — Read-Only Database MCP Configuration (DBHub)
+# Credentials and tokens are interpolated from container environment variables.
+
+# --- PostgreSQL 18 Databases ---
+[[sources]]
+id = "pg_n8n"
+dsn = "postgres://${MCP_READER_USER}:${MCP_READER_PASSWORD}@postgres:5432/n8n"
+
+[[sources]]
+id = "pg_octa_hub"
+dsn = "postgres://${MCP_READER_USER}:${MCP_READER_PASSWORD}@postgres:5432/octa_hub"
+
+[[sources]]
+id = "pg_octa_hub_dev"
+dsn = "postgres://${MCP_READER_USER}:${MCP_READER_PASSWORD}@postgres:5432/octa_hub_dev"
+
+# --- SQLite Read-Only Sources (9Router & Hermes) ---
+[[sources]]
+id = "sqlite_9router"
+dsn = "sqlite:///mnt/ro/router/data.sqlite"
+
+[[sources]]
+id = "sqlite_hermes_default"
+dsn = "sqlite:///mnt/ro/hermes/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octaclip"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octaclip/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octacurrency"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octacurrency/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octadev"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octadev/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octaffiliate"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octaffiliate/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octagrowth"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octagrowth/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octainfra"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octainfra/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octamuy"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octamuy/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octanpc"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octanpc/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octasmart"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octasmart/state.db"
+
+[[sources]]
+id = "sqlite_hermes_octauto"
+dsn = "sqlite:///mnt/ro/hermes/profiles/octauto/state.db"
+
+# --- Strict Read-Only Tools on All Sources ---
+[[tools]]
+source = "pg_n8n"
+name = "search_objects"
+
+[[tools]]
+source = "pg_n8n"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "pg_octa_hub"
+name = "search_objects"
+
+[[tools]]
+source = "pg_octa_hub"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "pg_octa_hub_dev"
+name = "search_objects"
+
+[[tools]]
+source = "pg_octa_hub_dev"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_9router"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_9router"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_default"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_default"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octaclip"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octaclip"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octacurrency"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octacurrency"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octadev"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octadev"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octaffiliate"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octaffiliate"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octagrowth"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octagrowth"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octainfra"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octainfra"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octamuy"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octamuy"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octanpc"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octanpc"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octasmart"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octasmart"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+[[tools]]
+source = "sqlite_hermes_octauto"
+name = "search_objects"
+
+[[tools]]
+source = "sqlite_hermes_octauto"
+name = "execute_sql"
+readonly = true
+max_rows = 500
+
+# --- Per-Profile Principals & IAM ---
+[[principals]]
+id = "jarvis"
+token = "${DBHUB_TOKEN_JARVIS}"
+description = "JARVIS One (default)"
+
+[[principals]]
+id = "atlas"
+token = "${DBHUB_TOKEN_ATLAS}"
+description = "Atlas (octainfra)"
+
+[[principals]]
+id = "kael"
+token = "${DBHUB_TOKEN_KAEL}"
+description = "Kael (octadev)"
+
+[[principals]]
+id = "lyra"
+token = "${DBHUB_TOKEN_LYRA}"
+description = "Lyra (octauto)"
+
+[[groups]]
+id = "core_agents"
+members = ["jarvis", "atlas", "kael", "lyra"]
+
+[[groups]]
+id = "ops_admin"
+members = ["jarvis", "atlas"]
+
+[[iam]]
+source = "pg_n8n"
+tools = ["search_objects", "execute_sql"]
+members = ["group:core_agents"]
+
+[[iam]]
+source = "pg_octa_hub"
+tools = ["search_objects", "execute_sql"]
+members = ["group:core_agents"]
+
+[[iam]]
+source = "pg_octa_hub_dev"
+tools = ["search_objects", "execute_sql"]
+members = ["group:core_agents"]
+
+[[iam]]
+source = "sqlite_9router"
+tools = ["search_objects", "execute_sql"]
+members = ["group:core_agents"]
+
+[[iam]]
+source = "sqlite_hermes_default"
+tools = ["search_objects", "execute_sql"]
+members = ["group:core_agents"]
+
+[[iam]]
+source = "sqlite_hermes_octadev"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin", "kael"]
+
+[[iam]]
+source = "sqlite_hermes_octauto"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin", "lyra"]
+
+[[iam]]
+source = "sqlite_hermes_octaclip"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octacurrency"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octaffiliate"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octagrowth"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octainfra"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octamuy"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octanpc"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]
+
+[[iam]]
+source = "sqlite_hermes_octasmart"
+tools = ["search_objects", "execute_sql"]
+members = ["group:ops_admin"]

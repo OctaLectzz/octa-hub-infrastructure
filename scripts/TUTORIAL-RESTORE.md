@@ -103,24 +103,29 @@ Di dalam `obsidian.7z` terdapat struktur lengkap direktori basis pengetahuan Mar
 
 ---
 
-### C. n8n Automation Engine (`n8n.7z`)
-Di dalam `n8n.7z` terdapat:
-- `postgres-dump.dump`: PostgreSQL Custom Binary Dump.
-- `n8n.env`: Variabel konfigurasi lingkungan n8n termasuk `N8N_ENCRYPTION_KEY`.
+### C. PostgreSQL Terpusat — n8n & Octa Hub (`n8n.7z` & `octa-hub.7z`)
+Seluruh database PostgreSQL berjalan di dalam satu kontainer terpusat `postgres` (`/opt/octa/stacks/postgres/`).
+- `n8n.7z` berisi `postgres-dump.dump` dan `n8n.env`.
+- `octa-hub.7z` berisi `postgres-dump.dump` (`octa_hub`), `postgres-dev-dump.dump` (`octa_hub_dev`), `postgres-globals.sql` (seluruh role), `octa-hub.env`, dan `postgres.env`.
 
-1. Ekstrak `n8n.7z`.
-2. Pastikan kontainer PostgreSQL `n8n-postgres` menyala dan sehat:
+1. Ekstrak `n8n.7z` dan `octa-hub.7z`.
+2. Pastikan kontainer `postgres` menyala dan sehat:
    ```bash
-   docker ps | grep n8n-postgres
+   docker ps | grep -w postgres
    ```
-3. Pulihkan basis data:
+3. Pulihkan role global (jika cluster baru):
    ```bash
-   docker exec -i n8n-postgres pg_restore -U n8n_admin -d n8n --clean --if-exists < postgres-dump.dump
+   docker exec -i postgres psql -U postgres -d postgres < postgres-globals.sql
    ```
-4. Salin kembali `n8n.env` ke `/opt/octa/stacks/n8n/.env` jika konfigurasi terhapus.
-5. Restart kontainer n8n:
+4. Pulihkan masing-masing basis data:
    ```bash
-   docker restart n8n
+   docker exec -i postgres pg_restore -U postgres -d n8n --clean --if-exists < extracted/n8n/postgres-dump.dump
+   docker exec -i postgres pg_restore -U postgres -d octa_hub --clean --if-exists < extracted/octa-hub/postgres-dump.dump
+   docker exec -i postgres pg_restore -U postgres -d octa_hub_dev --clean --if-exists < extracted/octa-hub/postgres-dev-dump.dump
+   ```
+5. Salin kembali `.env` terkait jika hilang, lalu restart layanan:
+   ```bash
+   docker restart n8n octa-hub-web
    ```
 
 ---

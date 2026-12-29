@@ -4,7 +4,7 @@ Octa Hub — Docker Container Lifecycle Watcher & Rich Telegram Notifier
 Author: Atlas (octainfra) for Octa Hub
 Location: /opt/octa/scripts/octa-container-watcher.py
 
-Monitors core Docker containers (hermes, router, n8n, n8n-postgres, n8n-runner)
+Monitors core Docker containers (hermes, router, n8n, postgres, dbgate, dbhub, n8n-runner)
 via `docker events` stream and dispatches Bot API 10.3 Rich Messages to
 Octa Hub Group (-1004349640522), Topic 36 (DevOps & Infra) using Atlas bot.
 """
@@ -49,10 +49,20 @@ MONITORED_CONTAINERS: Dict[str, Dict[str, str]] = {
         "url": "https://n8n.octalectzz.my.id",
         "btn_label": "⚡ Buka Konsol n8n",
     },
-    "n8n-postgres": {
-        "label": "n8n PostgreSQL 18",
-        "url": "https://n8n.octalectzz.my.id",
-        "btn_label": "⚡ Buka Konsol n8n",
+    "postgres": {
+        "label": "PostgreSQL 18 (Shared Cluster)",
+        "url": "https://database.octalectzz.my.id",
+        "btn_label": "🗄️ Buka Database UI",
+    },
+    "dbgate": {
+        "label": "DbGate Web UI",
+        "url": "https://database.octalectzz.my.id",
+        "btn_label": "🗄️ Buka Database UI",
+    },
+    "dbhub": {
+        "label": "DBHub Read-Only MCP",
+        "url": "https://database.octalectzz.my.id",
+        "btn_label": "🗄️ Buka Database UI",
     },
     "n8n-runner": {
         "label": "n8n Task Runner",

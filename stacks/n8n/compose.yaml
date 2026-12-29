@@ -2,6 +2,8 @@
 services:
   postgres:
     container_name: n8n-postgres
+    profiles:
+      - local-db
     image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     restart: unless-stopped
     logging:
@@ -67,9 +69,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    depends_on:
-      postgres:
-        condition: service_healthy
     networks:
       - octa-hub
       - n8n-backend

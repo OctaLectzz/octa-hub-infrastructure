@@ -44,7 +44,9 @@ TUTORIAL_FILE = "/opt/octa/scripts/TUTORIAL-RESTORE.md"
 LAST_BACKUP_FILE = "/opt/octa/backups/last_backup.json"
 RETENTION_DAYS_DAHONO = 7
 RETENTION_DAYS_R2 = 3
-STANDARD_COMPONENTS = ["9router.7z", "hermes.7z", "n8n.7z", "obsidian.7z", "manifest.json"]
+LEGACY_STANDARD_COMPONENTS = ["9router.7z", "hermes.7z", "n8n.7z", "obsidian.7z", "manifest.json"]
+STANDARD_COMPONENTS = ["9router.7z", "hermes.7z", "n8n.7z", "obsidian.7z", "octa-hub.7z", "manifest.json"]
+OCTA_HUB_ROLLOUT_DATE = "2026-12-29"
 
 # Target Telegram Topic: Octa Hub -> DevOps & Infra (Thread 36)
 DEFAULT_TELEGRAM_CHAT_ID = -1004349640522
@@ -194,7 +196,8 @@ def prune_retention(s3_dahono, s3_r2, dahono_bucket, r2_bucket,
             keys = {}
             for o in r.get("Contents", []):
                 keys[o["Key"].rsplit("/", 1)[-1]] = o.get("Size", 0)
-            if all(keys.get(c, 0) > 0 for c in STANDARD_COMPONENTS):
+            required = STANDARD_COMPONENTS if d >= OCTA_HUB_ROLLOUT_DATE else LEGACY_STANDARD_COMPONENTS
+            if all(keys.get(c, 0) > 0 for c in required):
                 ok.add(d)
         return ok
 
@@ -359,7 +362,7 @@ def main():
         # A. Module: 9Router AI Gateway
         # ----------------------------------------------------------------------
         current_stage = "Packaging 9Router (SQLite & .env)"
-        log("=== [1/4] Processing 9Router AI Gateway ===")
+        log("=== [1/5] Processing 9Router AI Gateway ===")
         router_stage = os.path.join(staging_dir, "9router_stage")
         os.makedirs(router_stage, exist_ok=True)
         
@@ -398,7 +401,7 @@ def main():
         # B. Module: Hermes Agent Ecosystem
         # ----------------------------------------------------------------------
         current_stage = "Packaging Hermes Ecosystem (CLI backup)"
-        log("=== [2/4] Processing Hermes Agent Framework ===")
+        log("=== [2/5] Processing Hermes Agent Framework ===")
         hermes_temp_zip = "/opt/octa/data/hermes/backups/hermes-temp.zip"
         if os.path.exists(hermes_temp_zip):
             os.remove(hermes_temp_zip)
@@ -436,19 +439,32 @@ def main():
         # C. Module: n8n Automation Engine
         # ----------------------------------------------------------------------
         current_stage = "Packaging n8n Engine (Postgres & .env)"
-        log("=== [3/4] Processing n8n Automation Engine ===")
+        log("=== [3/5] Processing n8n Automation Engine ===")
         n8n_stage = os.path.join(staging_dir, "n8n_stage")
         os.makedirs(n8n_stage, exist_ok=True)
         dump_path = os.path.join(n8n_stage, "postgres-dump.dump")
 
-        log("Executing PostgreSQL pg_dump on n8n-postgres...")
+        pg_env = load_env_file("/opt/octa/stacks/postgres/.env")
+        pg_super = pg_env.get("POSTGRES_USER", "postgres")
+
+        log("Executing PostgreSQL pg_dump on centralized postgres (n8n)...")
         with open(dump_path, "wb") as f_dump:
             res_dump = subprocess.run(
-                ["docker", "exec", "n8n-postgres", "pg_dump", "-U", "n8n_admin", "-d", "n8n", "-Fc"],
+                ["docker", "exec", "postgres", "pg_dump", "-U", pg_super, "-d", "n8n", "-Fc"],
                 stdout=f_dump, stderr=subprocess.PIPE
             )
             if res_dump.returncode != 0:
                 raise RuntimeError(f"pg_dump failed: {res_dump.stderr.decode('utf-8')}")
+        with open(dump_path, "rb") as f_hdr:
+            if f_hdr.read(5) != b"PGDMP":
+                raise RuntimeError("n8n pg_dump output missing PGDMP header")
+        with open(dump_path, "rb") as f_toc:
+            res_toc = subprocess.run(
+                ["docker", "exec", "-i", "postgres", "pg_restore", "--list"],
+                stdin=f_toc, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
+            if res_toc.returncode != 0:
+                raise RuntimeError(f"n8n pg_restore --list failed: {res_toc.stderr.decode('utf-8')}")
 
         src_n8n_env = "/opt/octa/stacks/n8n/.env"
         if os.path.exists(src_n8n_env):
@@ -470,10 +486,85 @@ def main():
         log(f"n8n packaged: {n8n_7z} ({os.path.getsize(n8n_7z):,} bytes)")
 
         # ----------------------------------------------------------------------
-        # D. Module: Obsidian Knowledge Vault
+        # D. Module: Octa Hub & Centralized PostgreSQL (postgres)
+        # ----------------------------------------------------------------------
+        current_stage = "Packaging Octa Hub Engine (Postgres & .env)"
+        log("=== [4/5] Processing Octa Hub PostgreSQL ===")
+        octa_hub_stage = os.path.join(staging_dir, "octa_hub_stage")
+        os.makedirs(octa_hub_stage, exist_ok=True)
+        octa_hub_dump_path = os.path.join(octa_hub_stage, "postgres-dump.dump")
+        octa_hub_dev_dump_path = os.path.join(octa_hub_stage, "postgres-dev-dump.dump")
+        pg_globals_path = os.path.join(octa_hub_stage, "postgres-globals.sql")
+
+        src_octa_hub_env = "/opt/octa/stacks/octa-hub/.env"
+        src_pg_env = "/opt/octa/stacks/postgres/.env"
+        octa_hub_env = load_env_file(src_octa_hub_env)
+        octa_hub_pg_db = octa_hub_env.get("POSTGRES_DB", "octa_hub")
+
+        log("Executing PostgreSQL pg_dump on centralized postgres (octa_hub, octa_hub_dev, globals)...")
+        with open(octa_hub_dump_path, "wb") as f_dump:
+            res_dump = subprocess.run(
+                ["docker", "exec", "postgres", "pg_dump", "-U", pg_super, "-d", octa_hub_pg_db, "-Fc"],
+                stdout=f_dump, stderr=subprocess.PIPE
+            )
+            if res_dump.returncode != 0:
+                raise RuntimeError(f"octa-hub pg_dump failed: {res_dump.stderr.decode('utf-8')}")
+
+        with open(octa_hub_dev_dump_path, "wb") as f_dev:
+            res_dev = subprocess.run(
+                ["docker", "exec", "postgres", "pg_dump", "-U", pg_super, "-d", "octa_hub_dev", "-Fc"],
+                stdout=f_dev, stderr=subprocess.PIPE
+            )
+            if res_dev.returncode != 0:
+                raise RuntimeError(f"octa-hub-dev pg_dump failed: {res_dev.stderr.decode('utf-8')}")
+
+        with open(pg_globals_path, "wb") as f_glb:
+            res_glb = subprocess.run(
+                ["docker", "exec", "postgres", "pg_dumpall", "--globals-only", "-U", pg_super],
+                stdout=f_glb, stderr=subprocess.PIPE
+            )
+            if res_glb.returncode != 0:
+                raise RuntimeError(f"pg_dumpall globals failed: {res_glb.stderr.decode('utf-8')}")
+
+        for chk_label, chk_path in [("octa-hub", octa_hub_dump_path), ("octa-hub-dev", octa_hub_dev_dump_path)]:
+            with open(chk_path, "rb") as f_hdr:
+                if f_hdr.read(5) != b"PGDMP":
+                    raise RuntimeError(f"{chk_label} pg_dump output missing PGDMP header")
+            with open(chk_path, "rb") as f_toc:
+                res_toc = subprocess.run(
+                    ["docker", "exec", "-i", "postgres", "pg_restore", "--list"],
+                    stdin=f_toc, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+                )
+                if res_toc.returncode != 0:
+                    raise RuntimeError(f"{chk_label} pg_restore --list failed: {res_toc.stderr.decode('utf-8')}")
+
+        if os.path.exists(src_octa_hub_env):
+            shutil.copy2(src_octa_hub_env, os.path.join(octa_hub_stage, "octa-hub.env"))
+        if os.path.exists(src_pg_env):
+            shutil.copy2(src_pg_env, os.path.join(octa_hub_stage, "postgres.env"))
+
+        # 7-Zip AES-256 + header encryption
+        octa_hub_7z = os.path.join(staging_dir, "octa-hub.7z")
+        cmd_7z_octa_hub = [
+            "7z", "a", "-t7z", "-m0=lzma2", "-mx=5", "-mfb=64", "-md=32m", "-ms=on",
+            "-mhe=on", f"-p{backup_password}", octa_hub_7z,
+            "postgres-dump.dump", "postgres-dev-dump.dump", "postgres-globals.sql"
+        ]
+        if os.path.exists(os.path.join(octa_hub_stage, "octa-hub.env")):
+            cmd_7z_octa_hub.append("octa-hub.env")
+        if os.path.exists(os.path.join(octa_hub_stage, "postgres.env")):
+            cmd_7z_octa_hub.append("postgres.env")
+        run_command(cmd_7z_octa_hub, cwd=octa_hub_stage)
+
+        shutil.rmtree(octa_hub_stage)
+        artifacts["octa-hub.7z"] = octa_hub_7z
+        log(f"Octa Hub packaged: {octa_hub_7z} ({os.path.getsize(octa_hub_7z):,} bytes)")
+
+        # ----------------------------------------------------------------------
+        # E. Module: Obsidian Knowledge Vault
         # ----------------------------------------------------------------------
         current_stage = "Packaging Obsidian Vault"
-        log("=== [4/4] Processing Obsidian Knowledge Vault ===")
+        log("=== [5/5] Processing Obsidian Knowledge Vault ===")
         obsidian_vault_dir = "/opt/octa/data/hermes/obsidian-vault"
         obsidian_7z = os.path.join(staging_dir, "obsidian.7z")
 
@@ -548,6 +639,7 @@ def main():
             ("9router.7z", artifacts["9router.7z"]),
             ("hermes.7z", artifacts["hermes.7z"]),
             ("n8n.7z", artifacts["n8n.7z"]),
+            ("octa-hub.7z", artifacts["octa-hub.7z"]),
             ("obsidian.7z", artifacts["obsidian.7z"]),
             ("manifest.json", manifest_path)
         ]

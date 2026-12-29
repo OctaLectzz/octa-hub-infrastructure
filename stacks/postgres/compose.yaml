@@ -1,0 +1,176 @@
+services:
+  postgres:
+    container_name: postgres
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    restart: unless-stopped
+    mem_limit: 1024m
+    shm_size: 256mb
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=64MB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      - /opt/octa/data/postgres/pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      - default
+      - octa-hub
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dbgate:
+    container_name: dbgate
+    image: dbgate/dbgate:7.4.0
+    restart: unless-stopped
+    mem_limit: 768m
+    ports:
+      - "${DBGATE_HOST_BIND:-0.0.0.0}:${DBGATE_HOST_PORT:-3300}:3000"
+    env_file:
+      - .env
+    environment:
+      LOGIN: ${DBGATE_LOGIN:?Set DBGATE_LOGIN in .env}
+      PASSWORD: ${DBGATE_PASSWORD:?Set DBGATE_PASSWORD in .env}
+      TOKEN_LIFETIME: 12h
+      USAGE_ANALYTICS: "false"
+      CONNECTIONS: pg,sqlite_9router,sqlite_hermes_default,sqlite_hermes_octaclip,sqlite_hermes_octacurrency,sqlite_hermes_octadev,sqlite_hermes_octaffiliate,sqlite_hermes_octagrowth,sqlite_hermes_octainfra,sqlite_hermes_octamuy,sqlite_hermes_octanpc,sqlite_hermes_octasmart,sqlite_hermes_octauto
+      LABEL_pg: "Octa PostgreSQL 18"
+      ENGINE_pg: "postgres@dbgate-plugin-postgres"
+      SERVER_pg: "postgres"
+      PORT_pg: "5432"
+      USER_pg: ${POSTGRES_USER}
+      PASSWORD_pg: ${POSTGRES_PASSWORD}
+      LABEL_sqlite_9router: "9Router (RO)"
+      ENGINE_sqlite_9router: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_9router: "/mnt/ro/router/data.sqlite"
+      READONLY_sqlite_9router: "true"
+      LABEL_sqlite_hermes_default: "Hermes: Jarvis / default (RO)"
+      ENGINE_sqlite_hermes_default: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_default: "/mnt/ro/hermes/state.db"
+      READONLY_sqlite_hermes_default: "true"
+      LABEL_sqlite_hermes_octaclip: "Hermes: Ryu / octaclip (RO)"
+      ENGINE_sqlite_hermes_octaclip: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octaclip: "/mnt/ro/hermes/profiles/octaclip/state.db"
+      READONLY_sqlite_hermes_octaclip: "true"
+      LABEL_sqlite_hermes_octacurrency: "Hermes: Zeus / octacurrency (RO)"
+      ENGINE_sqlite_hermes_octacurrency: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octacurrency: "/mnt/ro/hermes/profiles/octacurrency/state.db"
+      READONLY_sqlite_hermes_octacurrency: "true"
+      LABEL_sqlite_hermes_octadev: "Hermes: Kael / octadev (RO)"
+      ENGINE_sqlite_hermes_octadev: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octadev: "/mnt/ro/hermes/profiles/octadev/state.db"
+      READONLY_sqlite_hermes_octadev: "true"
+      LABEL_sqlite_hermes_octaffiliate: "Hermes: Sora / octaffiliate (RO)"
+      ENGINE_sqlite_hermes_octaffiliate: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octaffiliate: "/mnt/ro/hermes/profiles/octaffiliate/state.db"
+      READONLY_sqlite_hermes_octaffiliate: "true"
+      LABEL_sqlite_hermes_octagrowth: "Hermes: Wen Yifan / octagrowth (RO)"
+      ENGINE_sqlite_hermes_octagrowth: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octagrowth: "/mnt/ro/hermes/profiles/octagrowth/state.db"
+      READONLY_sqlite_hermes_octagrowth: "true"
+      LABEL_sqlite_hermes_octainfra: "Hermes: Atlas / octainfra (RO)"
+      ENGINE_sqlite_hermes_octainfra: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octainfra: "/mnt/ro/hermes/profiles/octainfra/state.db"
+      READONLY_sqlite_hermes_octainfra: "true"
+      LABEL_sqlite_hermes_octamuy: "Hermes: Muya / octamuy (RO)"
+      ENGINE_sqlite_hermes_octamuy: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octamuy: "/mnt/ro/hermes/profiles/octamuy/state.db"
+      READONLY_sqlite_hermes_octamuy: "true"
+      LABEL_sqlite_hermes_octanpc: "Hermes: Felicia / octanpc (RO)"
+      ENGINE_sqlite_hermes_octanpc: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octanpc: "/mnt/ro/hermes/profiles/octanpc/state.db"
+      READONLY_sqlite_hermes_octanpc: "true"
+      LABEL_sqlite_hermes_octasmart: "Hermes: Celine / octasmart (RO)"
+      ENGINE_sqlite_hermes_octasmart: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octasmart: "/mnt/ro/hermes/profiles/octasmart/state.db"
+      READONLY_sqlite_hermes_octasmart: "true"
+      LABEL_sqlite_hermes_octauto: "Hermes: Lyra / octauto (RO)"
+      ENGINE_sqlite_hermes_octauto: "sqlite@dbgate-plugin-sqlite"
+      FILE_sqlite_hermes_octauto: "/mnt/ro/hermes/profiles/octauto/state.db"
+      READONLY_sqlite_hermes_octauto: "true"
+    volumes:
+      - /opt/octa/data/postgres/dbgate:/root/.dbgate
+      - /opt/octa/data/router/db:/mnt/ro/router:ro
+      - /opt/octa/data/hermes:/mnt/ro/hermes:ro
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch(\x27http://127.0.0.1:3000/health\x27).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - default
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dbhub:
+    container_name: dbhub
+    image: bytebase/dbhub:2.9.0
+    restart: unless-stopped
+    mem_limit: 256m
+    env_file:
+      - .env
+    command:
+      - --transport
+      - http
+      - --port
+      - "8080"
+      - --host
+      - 0.0.0.0
+      - --allowed-hosts
+      - dbhub,localhost,127.0.0.1
+      - --config
+      - /config/dbhub.toml
+    volumes:
+      - ./dbhub.toml:/config/dbhub.toml:ro
+      - /opt/octa/data/router/db:/mnt/ro/router:ro
+      - /opt/octa/data/hermes:/mnt/ro/hermes:ro
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch(\x27http://127.0.0.1:8080/healthz\x27).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - default
+      - octa-hub
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  octa-hub:
+    external: true
+    name: octa-hub
